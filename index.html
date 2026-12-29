@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f4edda">
 <meta name="color-scheme" content="light">
 <title>円盤の塔 — Enban no Tō</title>
-<meta name="description" content="大きさの違う円盤を右の柱へ移す塔のパズル。3枚から8枚まで解放、最短手数で星と位、次の一手ヒントつき。">
+<meta name="description" content="大きさの違う円盤を右端の柱へ移す塔のパズル。3枚から8枚まで解放、最短手数で星と位、次の一手ヒントつき。制すると4本柱の上級塔も開きます。">
 <style>
 :root{
   --paper:#f4edda; --paper2:#efe4c8; --surface:#fffaf0; --ink:#26324a; --muted:#5d6474;
@@ -42,6 +42,11 @@ h1 .en{display:block;font-family:inherit;font-size:13px;letter-spacing:.28em;col
 .msg{min-height:28px;font-weight:700;margin:6px 2px 0}
 .msg.good{color:var(--good)} .msg.bad{color:var(--verm)}
 .pegs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px}
+.pegs.four{grid-template-columns:repeat(4,1fr)}
+.modes{display:flex;gap:8px;margin-bottom:12px}
+.mode{flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--paper);font:inherit;font-weight:700;cursor:pointer;color:var(--ink);padding:8px 4px}
+.mode[aria-pressed="true"]{background:var(--verm);color:#fff;border-color:var(--verm)}
+.mode:disabled{opacity:.5;cursor:not-allowed}
 .peg{position:relative;border:0;background:transparent;cursor:pointer;min-height:308px;
   display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
   padding:44px 2px 0;border-radius:16px;font:inherit;color:inherit}
@@ -92,7 +97,7 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 .clear-banner.show{display:block}
 .clear-banner .big{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:22px;font-weight:700}
 footer{margin-top:28px;color:var(--muted);font-size:13px}
-footer a{color:var(--indigo)}
+footer a{color:var(--indigo);display:inline-flex;align-items:center;min-height:44px;padding:0 6px;margin:-6px 0}
 </style>
 </head>
 <body>
@@ -101,7 +106,7 @@ footer a{color:var(--indigo)}
 <header>
   <div>
     <h1>円盤の塔<span class="en">ENBAN NO TŌ — TOWER OF DISCS</span></h1>
-    <p class="lede">大きさの違う円盤を、左の柱から右の柱へそっくり移してください。一度に動かせるのは一番上の1枚だけ。大きい円盤は小さい円盤の上に載せられません。3枚を制すると4枚が開き、8枚まで育ちます。</p>
+    <p class="lede">大きさの違う円盤を、左端の柱から右端の柱へそっくり移してください。一度に動かせるのは一番上の1枚だけ。大きい円盤は小さい円盤の上に載せられません。3枚を制すると4枚が開き、8枚まで育ちます。さらに3本柱を一度制すると、柱が1本増えて最短が劇的に縮む「4本柱」の上級塔が開きます。</p>
   </div>
   <div class="rank" aria-label="位">
     <div class="cap">位</div><div class="name" id="rankName">見習い</div>
@@ -132,11 +137,15 @@ footer a{color:var(--indigo)}
     <button class="btn" id="restartBtn" type="button">最初から（R）</button>
     <button class="btn" id="soundBtn" type="button" aria-pressed="true">音：あり</button>
   </div>
-  <p class="note">キー操作：1・2・3 で柱、U でひとつ戻す、H で次の一手、R で最初から。ヒントを使うと星は最大2つになります。</p>
+  <p class="note">キー操作：1〜4 で柱、U でひとつ戻す、H で次の一手、R で最初から。ヒントを使うと星は最大2つになります。</p>
 </main>
 
 <aside class="panel">
   <h2>塔を選ぶ</h2>
+  <div class="modes" role="group" aria-label="柱の数">
+    <button class="mode" id="mode3" type="button" aria-pressed="true">3本柱</button>
+    <button class="mode" id="mode4" type="button" aria-pressed="false">4本柱（上級）</button>
+  </div>
   <div class="levels" id="levels"></div>
   <p class="note" id="unlockNote"></p>
   <h2>自己ベスト</h2>
@@ -150,7 +159,7 @@ footer a{color:var(--indigo)}
     <button class="btn" id="restoreBtn" type="button" hidden>記録を戻す</button>
   </div>
   <h2>最短の理屈</h2>
-  <p class="note">n枚の最短は 2<sup>n</sup>−1 手。3枚で7手、8枚では255手です。一番大きい円盤を動かす前に、その上の塔をまるごと脇へ移す——その繰り返しが最短の道です。</p>
+  <p class="note">3本柱では n枚の最短は 2<sup>n</sup>−1 手。3枚で7手、8枚では255手です。ところが柱が1本増えるだけで、8枚でも33手まで縮みます（Frame–Stewartの手順）。脇の柱を2本使い分ける配分が鍵です。</p>
 </aside>
 </div>
 <footer>工房の作品です。<a href="https://studysaltmuse.github.io/">工房ハブへ戻る</a>。記録と途中の塔はこのブラウザに保存されます。</footer>
@@ -160,12 +169,15 @@ footer a{color:var(--indigo)}
 "use strict";
 //CORE_START
 const MIN_N=3, MAX_N=8;
-const PEG_NAMES=["左","真ん中","右"];
-function optimal(n){return Math.pow(2,n)-1;}
-function initialPegs(n){const a=[];for(let d=n;d>=1;d--)a.push(d);return [a,[],[]];}
-function isCleared(pegs,n){return pegs[2].length===n;}
+const PEG_NAMES={3:["左","真ん中","右"],4:["左","左中","右中","右"]};
+// 4-peg optima (Frame-Stewart numbers), verified by BFS in tests
+const OPT4={3:5,4:9,5:13,6:17,7:25,8:33};
+function optimal(n,pegs){return pegs===4?OPT4[n]:Math.pow(2,n)-1;}
+function initialPegs(n,pegs){const a=[];for(let d=n;d>=1;d--)a.push(d);
+  const out=[a];for(let i=1;i<pegs;i++)out.push([]);return out;}
+function isCleared(pegs,n){return pegs[pegs.length-1].length===n;}
 function canMove(pegs,from,to){
-  if(from===to||from<0||from>2||to<0||to>2)return false;
+  if(from===to||from<0||from>=pegs.length||to<0||to>=pegs.length)return false;
   const src=pegs[from],dst=pegs[to];
   if(!src.length)return false;
   return !dst.length||dst[dst.length-1]>src[src.length-1];
@@ -175,37 +187,36 @@ function applyMove(pegs,from,to){
   next[to].push(next[from].pop());
   return next;
 }
-// BFS from any legal state to the goal; state = peg index per disc (size 1..n)
+// BFS from any legal state to the goal; state encoded base-P (digit d = peg of disc d+1)
 function hintMove(pegs,n){
-  const pos=new Array(n);
-  pegs.forEach((p,pi)=>p.forEach(d=>{pos[d-1]=pi;}));
-  const goal=pos.map(()=>2).join(",");
-  const start=pos.join(",");
+  const P=pegs.length, goalPeg=P-1;
+  const pow=[];for(let i=0;i<n;i++)pow.push(Math.pow(P,i));
+  let start=0,goal=0;
+  pegs.forEach((p,pi)=>p.forEach(d=>{start+=pi*pow[d-1];}));
+  for(let i=0;i<n;i++)goal+=goalPeg*pow[i];
   if(start===goal)return null;
-  const seen=new Map([[start,null]]);
-  let frontier=[pos];
+  const prev=new Map([[start,null]]);
+  let frontier=[start];
   while(frontier.length){
     const nextFrontier=[];
     for(const cur of frontier){
-      const curKey=cur.join(",");
-      // top disc of each peg = smallest disc on it
-      const top=[Infinity,Infinity,Infinity];
-      cur.forEach((pi,i)=>{if(i+1<top[pi])top[pi]=i+1;});
-      for(let from=0;from<3;from++){
+      const pos=[];let rest=cur;
+      for(let i=0;i<n;i++){pos.push(rest%P);rest=Math.floor(rest/P);}
+      const top=new Array(P).fill(Infinity);
+      pos.forEach((pi,i)=>{if(i+1<top[pi])top[pi]=i+1;});
+      for(let from=0;from<P;from++){
         const disc=top[from]; if(disc===Infinity)continue;
-        for(let to=0;to<3;to++){
+        for(let to=0;to<P;to++){
           if(to===from||top[to]<disc)continue;
-          const np=cur.slice(); np[disc-1]=to;
-          const key=np.join(",");
-          if(seen.has(key))continue;
-          seen.set(key,{prev:curKey,disc,from,to});
+          const key=cur+(to-from)*pow[disc-1];
+          if(prev.has(key))continue;
+          prev.set(key,{prev:cur,disc,from,to});
           if(key===goal){
-            // walk back to the first move
-            let k=key,first=seen.get(k),depth=0;
-            while(seen.get(k)&&seen.get(k).prev!==start){k=seen.get(k).prev;first=seen.get(k);depth++;}
+            let k=key,first=prev.get(k),depth=0;
+            while(prev.get(k).prev!==start){k=prev.get(k).prev;first=prev.get(k);depth++;}
             return {disc:first.disc,from:first.from,to:first.to,remaining:depth+1};
           }
-          nextFrontier.push(np);
+          nextFrontier.push(key);
         }
       }
     }
@@ -213,16 +224,16 @@ function hintMove(pegs,n){
   }
   return null;
 }
-function starsFor(n,moves,hints){
-  const opt=optimal(n);
+function starsFor(n,moves,hints,pegs){
+  const opt=optimal(n,pegs);
   let s=moves<=opt?3:(moves<=Math.ceil(opt*1.5)?2:1);
   if(hints>0)s=Math.min(s,2);
   return s;
 }
 const RANKS=[[16,"塔の主"],[13,"最短の達人"],[9,"塔の番人"],[6,"円盤使い"],[3,"柱守り"],[0,"見習い"]];
 function rankFor(totalStars){for(const [min,name] of RANKS)if(totalStars>=min)return name;return "見習い";}
-function validPegs(pegs,n){
-  if(!Array.isArray(pegs)||pegs.length!==3)return false;
+function validPegs(pegs,n,P){
+  if(!Array.isArray(pegs)||pegs.length!==(P||3))return false;
   const seen=new Set();
   for(const p of pegs){
     if(!Array.isArray(p))return false;
@@ -240,28 +251,33 @@ function clampInt(v,lo,hi,fallback){
   if(!Number.isFinite(v))return fallback;
   return Math.min(hi,Math.max(lo,v));
 }
-function sanitizeSave(raw){
-  const out={best:{},totalClears:0,sound:true,current:null};
-  if(!raw||typeof raw!=="object")return out;
-  if(raw.best&&typeof raw.best==="object"){
-    for(let n=MIN_N;n<=MAX_N;n++){
-      const b=raw.best[n]||raw.best[String(n)];
-      if(!b||typeof b!=="object")continue;
-      const rawMoves=Math.floor(Number(b.moves));
-      if(!Number.isFinite(rawMoves)||rawMoves<optimal(n))continue; // impossible record
-      const moves=Math.min(100000,rawMoves);
-      out.best[n]={moves,
-        time:clampInt(b.time,0,86400,0),
-        stars:clampInt(b.stars,1,3,1)};
-    }
+function sanitizeBest(rawBest,P){
+  const out={};
+  if(!rawBest||typeof rawBest!=="object")return out;
+  for(let n=MIN_N;n<=MAX_N;n++){
+    const b=rawBest[n]||rawBest[String(n)];
+    if(!b||typeof b!=="object")continue;
+    const rawMoves=Math.floor(Number(b.moves));
+    if(!Number.isFinite(rawMoves)||rawMoves<optimal(n,P))continue; // impossible record
+    out[n]={moves:Math.min(100000,rawMoves),
+      time:clampInt(b.time,0,86400,0),
+      stars:clampInt(b.stars,1,3,1)};
   }
+  return out;
+}
+function sanitizeSave(raw){
+  const out={best:{},best4:{},totalClears:0,sound:true,current:null};
+  if(!raw||typeof raw!=="object")return out;
+  out.best=sanitizeBest(raw.best,3);
+  out.best4=sanitizeBest(raw.best4,4);
   out.totalClears=clampInt(raw.totalClears,0,100000,0);
   out.sound=raw.sound!==false;
   const c=raw.current;
   if(c&&typeof c==="object"){
     const n=clampInt(c.n,MIN_N,MAX_N,0);
-    if(n&&validPegs(c.pegs,n)&&!isCleared(c.pegs,n)){
-      out.current={n,pegs:c.pegs.map(p=>p.slice()),
+    const P=c.pegsCount===4?4:3;
+    if(n&&validPegs(c.pegs,n,P)&&!isCleared(c.pegs,n)){
+      out.current={n,pegsCount:P,pegs:c.pegs.map(p=>p.slice()),
         moves:clampInt(c.moves,0,100000,0),
         elapsed:clampInt(c.elapsed,0,86400,0),
         hints:clampInt(c.hints,0,10000,0)};
@@ -285,15 +301,19 @@ try{save=sanitizeSave(JSON.parse(localStorage.getItem(KEY)||"null"));}
 catch(e){save=sanitizeSave(null);}
 let game, selected=null, undoStack=[], backup=null, audioCtx=null;
 
+function bestFor(P){return P===4?save.best4:save.best;}
+function names(){return PEG_NAMES[game.pegsCount];}
+function goalIdx(){return game.pegsCount-1;}
 function persist(){
-  save.current={n:game.n,pegs:game.pegs,moves:game.moves,elapsed:game.elapsed,hints:game.hints};
+  save.current={n:game.n,pegsCount:game.pegsCount,pegs:game.pegs,moves:game.moves,elapsed:game.elapsed,hints:game.hints};
   try{localStorage.setItem(KEY,JSON.stringify(save));}
   catch(e){setMsg("保存できませんでした。ブラウザの空き容量を確認してください。","bad");}
 }
-function newGame(n,keepMsg){
-  game={n,pegs:initialPegs(n),moves:0,elapsed:0,hints:0,done:false};
+function newGame(n,keepMsg,P){
+  P=P||(game?game.pegsCount:3);
+  game={n,pegsCount:P,pegs:initialPegs(n,P),moves:0,elapsed:0,hints:0,done:false};
   selected=null;undoStack=[];
-  if(!keepMsg)setMsg(n+"枚の塔です。柱を押して一番上の円盤を持ち上げてください。","");
+  if(!keepMsg)setMsg(n+"枚・"+P+"本柱の塔です。柱を押して一番上の円盤を持ち上げてください。","");
   persist();render();
 }
 function setMsg(text,kind){
@@ -314,26 +334,27 @@ function beep(freq,dur){
 function pegLabel(i){
   const p=game.pegs[i];
   const top=p.length?("一番上は"+p[p.length-1]+"番の円盤"):"空";
-  return PEG_NAMES[i]+"の柱、円盤"+p.length+"枚、"+top+(i===2?"、ここが移し先":"");
+  return names()[i]+"の柱、円盤"+p.length+"枚、"+top+(i===goalIdx()?"、ここが移し先":"");
 }
 function render(){
   document.getElementById("stN").textContent=game.n+"枚";
   document.getElementById("stMoves").textContent=game.moves;
-  document.getElementById("stOpt").textContent=optimal(game.n)+"手";
+  document.getElementById("stOpt").textContent=optimal(game.n,game.pegsCount)+"手";
   document.getElementById("stTime").textContent=fmtTime(game.elapsed);
   document.getElementById("stHints").textContent=game.hints+"回";
   const ts=totalStars(save.best);
   document.getElementById("rankName").textContent=rankFor(ts);
   document.getElementById("rankStars").textContent="星 "+ts+" / 18";
   const pegsEl=document.getElementById("pegs");
+  pegsEl.className="pegs"+(game.pegsCount===4?" four":"");
   pegsEl.innerHTML="";
   game.pegs.forEach((p,i)=>{
     const btn=document.createElement("button");
-    btn.type="button";btn.className="peg"+(i===2?" goal":"");
+    btn.type="button";btn.className="peg"+(i===goalIdx()?" goal":"");
     btn.setAttribute("aria-label",pegLabel(i));
     btn.setAttribute("aria-pressed",selected===i?"true":"false");
     const name=document.createElement("span");name.className="peg-name";
-    name.textContent=PEG_NAMES[i]+(i===2?"（移し先）":"")+" ・ "+(i+1);
+    name.textContent=names()[i]+(i===goalIdx()?"（移し先）":"")+" ・ "+(i+1);
     btn.appendChild(name);
     const stack=document.createElement("span");stack.className="stack";
     p.forEach((d,idx)=>{
@@ -349,13 +370,20 @@ function render(){
     pegsEl.appendChild(btn);
   });
   // levels
-  const unlocked=maxUnlocked(save.best);
+  const modeBest=bestFor(game.pegsCount);
+  const unlocked=maxUnlocked(modeBest);
+  const fourOpen=Object.keys(save.best).length>0;
+  const m3=document.getElementById("mode3"),m4=document.getElementById("mode4");
+  m3.setAttribute("aria-pressed",game.pegsCount===3?"true":"false");
+  m4.setAttribute("aria-pressed",game.pegsCount===4?"true":"false");
+  m4.disabled=!fourOpen;
+  m4.textContent=fourOpen?"4本柱（上級）":"4本柱（3本柱を制すると開く）";
   const lv=document.getElementById("levels");lv.innerHTML="";
   for(let n=MIN_N;n<=MAX_N;n++){
     const b=document.createElement("button");
     b.type="button";b.className="level";
     b.setAttribute("aria-pressed",game.n===n?"true":"false");
-    const stars=save.best[n]?save.best[n].stars:0;
+    const stars=modeBest[n]?modeBest[n].stars:0;
     b.innerHTML='<span class="n">'+n+'枚</span><span class="s">'+
       (n>unlocked?"施錠中":"★".repeat(stars)+"☆".repeat(3-stars))+"</span>";
     b.disabled=n>unlocked;
@@ -368,17 +396,19 @@ function render(){
     lv.appendChild(b);
   }
   document.getElementById("unlockNote").textContent=
-    unlocked<MAX_N?unlocked+"枚を制すると"+(unlocked+1)+"枚が開きます。":"8枚まで全部開いています。最短255手を狙ってください。";
+    unlocked<MAX_N?unlocked+"枚を制すると"+(unlocked+1)+"枚が開きます。":
+    (game.pegsCount===4?"4本柱は8枚まで全部開いています。最短33手を狙ってください。":"8枚まで全部開いています。最短255手を狙ってください。");
   const body=document.getElementById("bestBody");body.innerHTML="";
   for(let n=MIN_N;n<=MAX_N;n++){
-    const b=save.best[n];
+    const b=modeBest[n];
     const tr=document.createElement("tr");
-    tr.innerHTML="<td>"+n+"枚（最短"+optimal(n)+"）</td><td>"+(b?b.moves+"手":"—")+
+    tr.innerHTML="<td>"+n+"枚（最短"+optimal(n,game.pegsCount)+"）</td><td>"+(b?b.moves+"手":"—")+
       "</td><td>"+(b&&b.time?fmtTime(b.time):"—")+"</td><td>"+(b?"★".repeat(b.stars):"—")+"</td>";
     body.appendChild(tr);
   }
   document.getElementById("recordNote").textContent=
-    "制した塔は通算"+save.totalClears+"回。位は星の合計で上がります（星16で「塔の主」）。";
+    "制した塔は通算"+save.totalClears+"回。位は3本柱の星の合計で上がります（星16で「塔の主」）。"+
+    (fourOpen?"4本柱の星は "+totalStars(save.best4)+" / 18。":"");
   document.getElementById("undoBtn").disabled=!undoStack.length||game.done;
   document.getElementById("hintBtn").disabled=game.done;
   document.getElementById("soundBtn").textContent="音："+(save.sound?"あり":"なし");
@@ -388,7 +418,7 @@ function tapPeg(i,btn){
   if(game.done)return;
   clearHintMarks();
   if(selected===null){
-    if(!game.pegs[i].length){setMsg(PEG_NAMES[i]+"の柱は空です。円盤のある柱を押してください。","bad");return;}
+    if(!game.pegs[i].length){setMsg(names()[i]+"の柱は空です。円盤のある柱を押してください。","bad");return;}
     selected=i;beep(520,.08);
     setMsg(game.pegs[i][game.pegs[i].length-1]+"番の円盤を持ち上げました。移したい柱を押してください（同じ柱で戻す）。","");
     render();refocusPeg(i);return;
@@ -407,8 +437,8 @@ function tapPeg(i,btn){
   game.pegs=applyMove(game.pegs,selected,i);
   game.moves++;selected=null;beep(300+disc*40,.12);
   if(isCleared(game.pegs,game.n)){finish();render();return;}
-  const rest=hintMove(game.pegs,game.n);
-  setMsg(disc+"番を"+PEG_NAMES[i]+"へ。最短の道ならあと"+(rest?rest.remaining:0)+"手です。","");
+  const rest=(game.pegsCount===4&&game.n>6)?null:hintMove(game.pegs,game.n);
+  setMsg(disc+"番を"+names()[i]+"へ。"+(rest?"最短の道ならあと"+rest.remaining+"手です。":""),"");
   persist();render();refocusPeg(i);
 }
 function refocusPeg(i){
@@ -420,10 +450,11 @@ function clearHintMarks(){
 }
 function finish(){
   game.done=true;save.totalClears++;
-  const stars=starsFor(game.n,game.moves,game.hints);
-  const prev=save.best[game.n];
+  const stars=starsFor(game.n,game.moves,game.hints,game.pegsCount);
+  const modeBest=bestFor(game.pegsCount);
+  const prev=modeBest[game.n];
   const improved=!prev||game.moves<prev.moves;
-  save.best[game.n]={
+  modeBest[game.n]={
     moves:prev?Math.min(prev.moves,game.moves):game.moves,
     time:prev&&prev.time?Math.min(prev.time,game.elapsed||prev.time):game.elapsed,
     stars:prev?Math.max(prev.stars,stars):stars};
@@ -433,11 +464,12 @@ function finish(){
   const banner=document.getElementById("clearBanner");
   banner.classList.add("show");
   document.getElementById("clearTitle").textContent=game.n+"枚の塔が移りました "+"★".repeat(stars)+"☆".repeat(3-stars);
-  const opt=optimal(game.n);
+  const opt=optimal(game.n,game.pegsCount);
   document.getElementById("clearText").textContent=
     game.moves+"手（最短"+opt+"手）・"+fmtTime(game.elapsed)+
     (game.moves<=opt?"。最短で制しました。":improved?"。自己ベスト更新です。":"。")+
-    (game.n<MAX_N?(game.n+1)+"枚の塔が開きました。":"8枚を制しました。塔の主への道は星集めです。");
+    (game.n<MAX_N?(game.n+1)+"枚の塔が開きました。":"8枚を制しました。星集めが残っています。")+
+    (game.pegsCount===3&&Object.keys(save.best).length===1?"4本柱の上級塔も開きました。":"");
   document.getElementById("nextBtn").textContent=game.n<MAX_N?(game.n+1)+"枚の塔へ":"8枚をもう一度";
   setMsg("制しました。星"+stars+"つです。","good");
   document.getElementById("nextBtn").focus();
@@ -454,7 +486,7 @@ document.getElementById("hintBtn").addEventListener("click",()=>{
   game.hints++;selected=null;persist();render();
   const pegs=document.querySelectorAll(".peg");
   pegs[h.from].classList.add("hint-from");pegs[h.to].classList.add("hint-to");
-  setMsg("次の一手："+h.disc+"番の円盤を"+PEG_NAMES[h.from]+"から"+PEG_NAMES[h.to]+
+  setMsg("次の一手："+h.disc+"番の円盤を"+names()[h.from]+"から"+names()[h.to]+
     "へ。この道なら最短であと"+h.remaining+"手です（ヒント使用で星は最大2つ）。","");
 });
 document.getElementById("restartBtn").addEventListener("click",()=>{
@@ -475,10 +507,13 @@ document.getElementById("soundBtn").addEventListener("click",()=>{
   if(save.sound)beep(520,.08);
 });
 document.getElementById("copyBtn").addEventListener("click",async()=>{
-  const lines=["円盤の塔の記録（位："+rankFor(totalStars(save.best))+"、星"+totalStars(save.best)+"/18、通算"+save.totalClears+"回）"];
-  for(let n=MIN_N;n<=MAX_N;n++){
-    const b=save.best[n];
-    lines.push(n+"枚："+(b?b.moves+"手（最短"+optimal(n)+"）・"+fmtTime(b.time)+"・星"+b.stars:"未制覇"));
+  const lines=["円盤の塔の記録（位："+rankFor(totalStars(save.best))+"、3本柱の星"+totalStars(save.best)+"/18、4本柱の星"+totalStars(save.best4)+"/18、通算"+save.totalClears+"回）"];
+  for(const P of [3,4]){
+    lines.push("― "+P+"本柱 ―");
+    for(let n=MIN_N;n<=MAX_N;n++){
+      const b=bestFor(P)[n];
+      lines.push(n+"枚："+(b?b.moves+"手（最短"+optimal(n,P)+"）・"+fmtTime(b.time)+"・星"+b.stars:"未制覇"));
+    }
   }
   try{await navigator.clipboard.writeText(lines.join("\n"));setMsg("記録をコピーしました。","good");}
   catch(e){setMsg("コピーできませんでした。ブラウザの許可を確認してください。","bad");}
@@ -486,7 +521,7 @@ document.getElementById("copyBtn").addEventListener("click",async()=>{
 document.getElementById("resetBtn").addEventListener("click",()=>{
   if(!confirm("自己ベストと星を全部消しますか？"))return;
   backup=JSON.stringify(save);
-  save.best={};save.totalClears=0;
+  save.best={};save.best4={};save.totalClears=0;
   document.getElementById("restoreBtn").hidden=false;
   document.getElementById("clearBanner").classList.remove("show");
   newGame(MIN_N,true);
@@ -497,14 +532,14 @@ document.getElementById("restoreBtn").addEventListener("click",()=>{
   save=sanitizeSave(JSON.parse(backup));backup=null;
   document.getElementById("restoreBtn").hidden=true;
   const c=save.current;
-  if(c){game={n:c.n,pegs:c.pegs,moves:c.moves,elapsed:c.elapsed,hints:c.hints,done:false};selected=null;undoStack=[];render();}
-  else newGame(MIN_N,true);
+  if(c){game={n:c.n,pegsCount:c.pegsCount||3,pegs:c.pegs,moves:c.moves,elapsed:c.elapsed,hints:c.hints,done:false};selected=null;undoStack=[];render();}
+  else newGame(MIN_N,true,3);
   setMsg("記録を戻しました。","good");
 });
 document.addEventListener("keydown",e=>{
   if(e.metaKey||e.ctrlKey||e.altKey)return;
   const k=e.key.toLowerCase();
-  if(k>="1"&&k<="3"){const i=Number(k)-1;tapPeg(i,document.querySelectorAll(".peg")[i]);}
+  if(k>="1"&&k<="4"){const i=Number(k)-1;if(i<game.pegsCount)tapPeg(i,document.querySelectorAll(".peg")[i]);}
   else if(k==="u")document.getElementById("undoBtn").click();
   else if(k==="h")document.getElementById("hintBtn").click();
   else if(k==="r")document.getElementById("restartBtn").click();
@@ -518,12 +553,20 @@ setInterval(()=>{
 },1000);
 document.addEventListener("visibilitychange",()=>{if(document.hidden&&game&&!game.done)persist();});
 
+for(const P of [3,4]){
+  document.getElementById("mode"+P).addEventListener("click",()=>{
+    if(game.pegsCount===P)return;
+    if(game.moves>0&&!game.done&&!confirm("途中の塔を置いて、"+P+"本柱に移りますか？"))return;
+    document.getElementById("clearBanner").classList.remove("show");
+    newGame(MIN_N,false,P);
+  });
+}
 // init: restore in-progress tower if present
 if(save.current){
   const c=save.current;
-  game={n:c.n,pegs:c.pegs,moves:c.moves,elapsed:c.elapsed,hints:c.hints,done:false};
+  game={n:c.n,pegsCount:c.pegsCount||3,pegs:c.pegs,moves:c.moves,elapsed:c.elapsed,hints:c.hints,done:false};
   render();
-  setMsg("途中の"+c.n+"枚の塔（"+c.moves+"手）から再開しました。","");
+  setMsg("途中の"+c.n+"枚・"+game.pegsCount+"本柱の塔（"+c.moves+"手）から再開しました。","");
 }else{
   newGame(MIN_N,true);
 }
