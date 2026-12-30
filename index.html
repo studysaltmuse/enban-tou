@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#f4edda">
 <meta name="color-scheme" content="light">
 <title>円盤の塔 — Enban no Tō</title>
-<meta name="description" content="大きさの違う円盤を右端の柱へ移す塔のパズル。3枚から8枚まで解放、最短手数で星と位、次の一手ヒントつき。制すると4本柱の上級塔も開きます。">
+<meta name="description" content="大きさの違う円盤を右端の柱へ移す塔のパズル。3枚から8枚まで解放、最短手数で星と位、次の一手ヒントつき。日替わりの崩れた塔「今日の崩し」と、4本柱の上級塔もあります。">
 <style>
 :root{
   --paper:#f4edda; --paper2:#efe4c8; --surface:#fffaf0; --ink:#26324a; --muted:#5d6474;
@@ -19,7 +19,7 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--paper);color:var(--ink);
   font-family:"Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
   line-height:1.6;touch-action:manipulation}
-.skip{position:absolute;left:-9999px;top:0;background:var(--ink);color:#fff;padding:12px 16px;z-index:20}
+.skip{position:absolute;left:-9999px;top:0;background:var(--ink);color:#fff;padding:12px 16px;z-index:20;min-height:48px;display:inline-flex;align-items:center}
 .skip:focus{left:8px;top:8px}
 .wrap{max-width:1080px;margin:0 auto;padding:24px 16px 72px}
 header{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-end;justify-content:space-between;margin-bottom:8px}
@@ -97,7 +97,7 @@ th{color:var(--muted);font-weight:600;font-size:12px}
 .clear-banner.show{display:block}
 .clear-banner .big{font-family:"Hiragino Mincho ProN","Yu Mincho",serif;font-size:22px;font-weight:700}
 footer{margin-top:28px;color:var(--muted);font-size:13px}
-footer a{color:var(--indigo);display:inline-flex;align-items:center;min-height:44px;padding:0 6px;margin:-6px 0}
+footer a{color:var(--indigo);display:inline-flex;align-items:center;min-height:48px;padding:0 6px;margin:-6px 0}
 </style>
 </head>
 <body>
@@ -141,6 +141,11 @@ footer a{color:var(--indigo);display:inline-flex;align-items:center;min-height:4
 </main>
 
 <aside class="panel">
+  <h2>今日の崩し</h2>
+  <p class="note" id="dailyNote">日替わりで崩れた塔を、右端の柱へそろえ直してください。目安の手数は最短の道の長さです。</p>
+  <div class="controls">
+    <button class="btn primary" id="dailyBtn" type="button">今日の崩しに挑む</button>
+  </div>
   <h2>塔を選ぶ</h2>
   <div class="modes" role="group" aria-label="柱の数">
     <button class="mode" id="mode3" type="button" aria-pressed="true">3本柱</button>
@@ -265,22 +270,113 @@ function sanitizeBest(rawBest,P){
   }
   return out;
 }
-function sanitizeSave(raw){
-  const out={best:{},best4:{},totalClears:0,sound:true,current:null};
+function dateKey(d){
+  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function isValidDateKey(k){
+  if(typeof k!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(k))return false;
+  const [y,m,d]=k.split("-").map(Number);
+  const dt=new Date(y,m-1,d);
+  return dt.getFullYear()===y&&dt.getMonth()===m-1&&dt.getDate()===d;
+}
+function shiftDateKey(k,days){
+  const [y,m,d]=k.split("-").map(Number);
+  const dt=new Date(y,m-1,d+days);
+  return dateKey(dt);
+}
+function hashSeed(str){
+  let h=2166136261;
+  for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619);}
+  h^=h>>>16;h=Math.imul(h,2246822519);h^=h>>>13;h=Math.imul(h,3266489917);h^=h>>>16;
+  return h>>>0;
+}
+function mulberry32(seed){
+  let a=seed>>>0;
+  return function(){
+    a=(a+0x6D2B79F5)>>>0;
+    let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);
+    return ((t^(t>>>14))>>>0)/4294967296;
+  };
+}
+// Date-seeded scrambled tower: random legal moves away from the goal stack,
+// kept only when the BFS distance back to the goal (the par) is playable.
+function dailyScramble(key){
+  const rng=mulberry32(hashSeed("enban-daily:"+key));
+  rng();rng();rng(); // warm up: first outputs of similar seeds correlate
+  const n=4+Math.floor(rng()*3); // 4..6 discs
+  for(let attempt=0;attempt<60;attempt++){
+    let pegs=[[],[],[]];
+    for(let d=n;d>=1;d--)pegs[2].push(d); // start from the goal stack
+    let last=null;
+    const steps=9+Math.floor(rng()*12); // par can never exceed steps
+    for(let i=0;i<steps;i++){
+      const moves=[];
+      for(let from=0;from<3;from++)for(let to=0;to<3;to++){
+        if(!canMove(pegs,from,to))continue;
+        if(last&&last.from===to&&last.to===from)continue; // no immediate undo
+        moves.push([from,to]);
+      }
+      if(!moves.length)break;
+      const [from,to]=moves[Math.floor(rng()*moves.length)];
+      pegs=applyMove(pegs,from,to);last={from,to};
+    }
+    if(isCleared(pegs,n))continue;
+    if(pegs[0].length===n||pegs[1].length===n)continue;
+    const h=hintMove(pegs,n);
+    if(!h)continue;
+    if(h.remaining<6||h.remaining<steps*0.55)continue;
+    return {n,pegs,par:h.remaining};
+  }
+  // Deterministic fallback (should not happen): one move off the start.
+  const pegs=[[1],[],[4,3,2]];
+  return {n:4,pegs,par:hintMove(pegs,4).remaining};
+}
+function sanitizeDaily(raw,today){
+  const out={lastDate:null,streak:0,total:0,bestMoves:0,bestStars:0};
+  if(!raw||typeof raw!=="object")return out;
+  if(isValidDateKey(raw.lastDate)&&raw.lastDate<=today)out.lastDate=raw.lastDate;
+  out.streak=clampInt(raw.streak,0,100000,0);
+  out.total=clampInt(raw.total,0,100000,0);
+  out.bestMoves=clampInt(raw.bestMoves,0,100000,0);
+  out.bestStars=clampInt(raw.bestStars,0,3,0);
+  if(!out.lastDate){out.streak=0;out.total=0;out.bestMoves=0;out.bestStars=0;}
+  if(out.streak>out.total)out.streak=out.total;
+  return out;
+}
+// Record a daily clear. Same-day replays only improve bestMoves/bestStars.
+function recordDaily(daily,today,moves,stars){
+  const out={lastDate:daily.lastDate,streak:daily.streak,total:daily.total,
+    bestMoves:daily.bestMoves,bestStars:daily.bestStars};
+  if(out.lastDate===today){
+    if(!out.bestMoves||moves<out.bestMoves)out.bestMoves=moves;
+    out.bestStars=Math.max(out.bestStars,stars);
+    return out;
+  }
+  out.streak=(out.lastDate===shiftDateKey(today,-1))?out.streak+1:1;
+  out.total+=1;out.lastDate=today;out.bestMoves=moves;out.bestStars=stars;
+  return out;
+}
+function sanitizeSave(raw,today){
+  today=today||dateKey(new Date());
+  const out={best:{},best4:{},totalClears:0,sound:true,current:null,daily:sanitizeDaily(null,today)};
   if(!raw||typeof raw!=="object")return out;
   out.best=sanitizeBest(raw.best,3);
   out.best4=sanitizeBest(raw.best4,4);
   out.totalClears=clampInt(raw.totalClears,0,100000,0);
   out.sound=raw.sound!==false;
+  out.daily=sanitizeDaily(raw.daily,today);
   const c=raw.current;
   if(c&&typeof c==="object"){
     const n=clampInt(c.n,MIN_N,MAX_N,0);
     const P=c.pegsCount===4?4:3;
     if(n&&validPegs(c.pegs,n,P)&&!isCleared(c.pegs,n)){
+      const daily=(P===3&&isValidDateKey(c.daily)&&c.daily<=today)?c.daily:null;
+      const par=(daily&&Number.isInteger(c.par)&&c.par>=1&&c.par<=100)?c.par:0;
       out.current={n,pegsCount:P,pegs:c.pegs.map(p=>p.slice()),
         moves:clampInt(c.moves,0,100000,0),
         elapsed:clampInt(c.elapsed,0,86400,0),
-        hints:clampInt(c.hints,0,10000,0)};
+        hints:clampInt(c.hints,0,10000,0),
+        daily:daily&&par?daily:null,par:daily&&par?par:0};
     }
   }
   return out;
@@ -305,20 +401,30 @@ function bestFor(P){return P===4?save.best4:save.best;}
 function names(){return PEG_NAMES[game.pegsCount];}
 function goalIdx(){return game.pegsCount-1;}
 function persist(){
-  save.current={n:game.n,pegsCount:game.pegsCount,pegs:game.pegs,moves:game.moves,elapsed:game.elapsed,hints:game.hints};
+  save.current={n:game.n,pegsCount:game.pegsCount,pegs:game.pegs,moves:game.moves,elapsed:game.elapsed,hints:game.hints,daily:game.daily,par:game.par};
   try{localStorage.setItem(KEY,JSON.stringify(save));}
   catch(e){setMsg("保存できませんでした。ブラウザの空き容量を確認してください。","bad");}
 }
-function newGame(n,keepMsg,P){
+function newGame(n,keepMsg,P,dailyInfo){
   P=P||(game?game.pegsCount:3);
-  game={n,pegsCount:P,pegs:initialPegs(n,P),moves:0,elapsed:0,hints:0,done:false};
+  game={n,pegsCount:P,pegs:dailyInfo?dailyInfo.pegs.map(p=>p.slice()):initialPegs(n,P),
+    moves:0,elapsed:0,hints:0,done:false,
+    daily:dailyInfo?dailyInfo.date:null,par:dailyInfo?dailyInfo.par:0};
   selected=null;undoStack=[];
-  if(!keepMsg)setMsg(n+"枚・"+P+"本柱の塔です。柱を押して一番上の円盤を持ち上げてください。","");
+  if(!keepMsg)setMsg(game.daily?("今日の崩しです。"+n+"枚が崩れています。目安は"+game.par+"手で、右端の柱へそろえ直してください。"):(n+"枚・"+P+"本柱の塔です。柱を押して一番上の円盤を持ち上げてください。"),"");
   persist();render();
 }
 function setMsg(text,kind){
   const el=document.getElementById("msg");
   el.textContent=text;el.className="msg"+(kind?" "+kind:"");
+}
+let armed=null;
+function armOrRun(key,msg){
+  const now=Date.now();
+  if(armed&&armed.key===key&&now<armed.until){armed=null;return true;}
+  armed={key,until:now+4000};
+  setMsg(msg+"（もう一度押すと実行します）","bad");
+  return false;
 }
 function beep(freq,dur){
   if(!save.sound)return;
@@ -337,9 +443,9 @@ function pegLabel(i){
   return names()[i]+"の柱、円盤"+p.length+"枚、"+top+(i===goalIdx()?"、ここが移し先":"");
 }
 function render(){
-  document.getElementById("stN").textContent=game.n+"枚";
+  document.getElementById("stN").textContent=game.n+"枚"+(game.daily?"・今日の崩し":"");
   document.getElementById("stMoves").textContent=game.moves;
-  document.getElementById("stOpt").textContent=optimal(game.n,game.pegsCount)+"手";
+  document.getElementById("stOpt").textContent=(game.daily?game.par:optimal(game.n,game.pegsCount))+"手"+(game.daily?"（目安）":"");
   document.getElementById("stTime").textContent=fmtTime(game.elapsed);
   document.getElementById("stHints").textContent=game.hints+"回";
   const ts=totalStars(save.best);
@@ -389,8 +495,9 @@ function render(){
     b.disabled=n>unlocked;
     b.setAttribute("aria-label",n+"枚の塔"+(n>unlocked?"、まだ開いていません":""));
     b.addEventListener("click",()=>{
-      if(n===game.n)return;
-      if(game.moves>0&&!game.done&&!confirm("途中の塔を置いて、"+n+"枚の塔に移りますか？"))return;
+      if(n===game.n&&!game.daily)return;
+      if(game.moves>0&&!game.done&&!armOrRun("level"+n,"途中の塔が消えます。"))return;
+      document.getElementById("clearBanner").classList.remove("show");
       newGame(n);
     });
     lv.appendChild(b);
@@ -409,6 +516,14 @@ function render(){
   document.getElementById("recordNote").textContent=
     "制した塔は通算"+save.totalClears+"回。位は3本柱の星の合計で上がります（星16で「塔の主」）。"+
     (fourOpen?"4本柱の星は "+totalStars(save.best4)+" / 18。":"");
+  const today=dateKey(new Date());
+  const d=save.daily;
+  document.getElementById("dailyNote").textContent=
+    "日替わりで崩れた塔を右端へそろえ直す一題です。目安は最短の道の長さ。"+
+    (d.lastDate===today?("今日は制覇済み（最少"+d.bestMoves+"手・星"+d.bestStars+"）。もう一度挑んでも記録は下がりません。"):"今日はまだです。")+
+    (d.total?" 連続"+d.streak+"日・通算"+d.total+"日。":"");
+  document.getElementById("dailyBtn").textContent=
+    game.daily?"今日の崩しを最初から":"今日の崩しに挑む";
   document.getElementById("undoBtn").disabled=!undoStack.length||game.done;
   document.getElementById("hintBtn").disabled=game.done;
   document.getElementById("soundBtn").textContent="音："+(save.sound?"あり":"なし");
@@ -450,6 +565,7 @@ function clearHintMarks(){
 }
 function finish(){
   game.done=true;save.totalClears++;
+  if(game.daily){finishDaily();return;}
   const stars=starsFor(game.n,game.moves,game.hints,game.pegsCount);
   const modeBest=bestFor(game.pegsCount);
   const prev=modeBest[game.n];
@@ -459,7 +575,8 @@ function finish(){
     time:prev&&prev.time?Math.min(prev.time,game.elapsed||prev.time):game.elapsed,
     stars:prev?Math.max(prev.stars,stars):stars};
   save.current=null;
-  try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}
+  let saved=true;
+  try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){saved=false;}
   beep(660,.2);setTimeout(()=>beep(880,.3),180);
   const banner=document.getElementById("clearBanner");
   banner.classList.add("show");
@@ -471,9 +588,38 @@ function finish(){
     (game.n<MAX_N?(game.n+1)+"枚の塔が開きました。":"8枚を制しました。星集めが残っています。")+
     (game.pegsCount===3&&Object.keys(save.best).length===1?"4本柱の上級塔も開きました。":"");
   document.getElementById("nextBtn").textContent=game.n<MAX_N?(game.n+1)+"枚の塔へ":"8枚をもう一度";
-  setMsg("制しました。星"+stars+"つです。","good");
+  setMsg(saved?("制しました。星"+stars+"つです。"):"制しましたが、保存できませんでした。ブラウザの空き容量を確認してください。",saved?"good":"bad");
   document.getElementById("nextBtn").focus();
 }
+function finishDaily(){
+  let stars=game.moves<=game.par?3:(game.moves<=Math.ceil(game.par*1.5)?2:1);
+  if(game.hints>0)stars=Math.min(stars,2);
+  const today=dateKey(new Date());
+  const firstToday=save.daily.lastDate!==today;
+  save.daily=recordDaily(save.daily,today,game.moves,stars);
+  save.current=null;
+  let saved=true;
+  try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){saved=false;}
+  beep(660,.2);setTimeout(()=>beep(880,.3),180);
+  const banner=document.getElementById("clearBanner");
+  banner.classList.add("show");
+  document.getElementById("clearTitle").textContent="今日の崩しをそろえ直しました "+"★".repeat(stars)+"☆".repeat(3-stars);
+  document.getElementById("clearText").textContent=
+    game.moves+"手（目安"+game.par+"手）・"+fmtTime(game.elapsed)+
+    (game.moves<=game.par?"。最短の道で制しました。":"。")+
+    "連続"+save.daily.streak+"日・通算"+save.daily.total+"日"+
+    (firstToday?"。":"（今日の再挑戦で、記録は下がりません）。");
+  document.getElementById("nextBtn").textContent="通常の塔へ";
+  setMsg(saved?("今日の崩しを制しました。星"+stars+"つです。"):"制しましたが、保存できませんでした。ブラウザの空き容量を確認してください。",saved?"good":"bad");
+  document.getElementById("nextBtn").focus();
+}
+document.getElementById("dailyBtn").addEventListener("click",()=>{
+  if(game.moves>0&&!game.done&&!armOrRun("daily","途中の塔が消えます。"))return;
+  const today=dateKey(new Date());
+  const sc=dailyScramble(today);
+  document.getElementById("clearBanner").classList.remove("show");
+  newGame(sc.n,false,3,{date:today,pegs:sc.pegs,par:sc.par});
+});
 document.getElementById("undoBtn").addEventListener("click",()=>{
   const prev=undoStack.pop();if(!prev)return;
   game.pegs=prev.pegs;game.moves=prev.moves;selected=null;
@@ -490,17 +636,24 @@ document.getElementById("hintBtn").addEventListener("click",()=>{
     "へ。この道なら最短であと"+h.remaining+"手です（ヒント使用で星は最大2つ）。","");
 });
 document.getElementById("restartBtn").addEventListener("click",()=>{
-  if(game.moves>0&&!game.done&&!confirm("最初からやり直しますか？いまの塔は消えます。"))return;
+  if(game.moves>0&&!game.done&&!armOrRun("restart","いまの塔が消えます。"))return;
   document.getElementById("clearBanner").classList.remove("show");
-  newGame(game.n);
+  if(game.daily){
+    const sc=dailyScramble(game.daily);
+    newGame(sc.n,false,3,{date:game.daily,pegs:sc.pegs,par:sc.par});
+  }else newGame(game.n);
 });
 document.getElementById("nextBtn").addEventListener("click",()=>{
   document.getElementById("clearBanner").classList.remove("show");
-  newGame(Math.min(MAX_N,game.n+1));
+  if(game.daily)newGame(game.n,false,3);
+  else newGame(Math.min(MAX_N,game.n+1));
 });
 document.getElementById("againBtn").addEventListener("click",()=>{
   document.getElementById("clearBanner").classList.remove("show");
-  newGame(game.n);
+  if(game.daily){
+    const sc=dailyScramble(game.daily);
+    newGame(sc.n,false,3,{date:game.daily,pegs:sc.pegs,par:sc.par});
+  }else newGame(game.n);
 });
 document.getElementById("soundBtn").addEventListener("click",()=>{
   save.sound=!save.sound;persist();render();
@@ -508,6 +661,8 @@ document.getElementById("soundBtn").addEventListener("click",()=>{
 });
 document.getElementById("copyBtn").addEventListener("click",async()=>{
   const lines=["円盤の塔の記録（位："+rankFor(totalStars(save.best))+"、3本柱の星"+totalStars(save.best)+"/18、4本柱の星"+totalStars(save.best4)+"/18、通算"+save.totalClears+"回）"];
+  lines.push("今日の崩し：連続"+save.daily.streak+"日・通算"+save.daily.total+"日"+
+    (save.daily.lastDate===dateKey(new Date())?"・今日制覇（最少"+save.daily.bestMoves+"手）":""));
   for(const P of [3,4]){
     lines.push("― "+P+"本柱 ―");
     for(let n=MIN_N;n<=MAX_N;n++){
@@ -519,9 +674,9 @@ document.getElementById("copyBtn").addEventListener("click",async()=>{
   catch(e){setMsg("コピーできませんでした。ブラウザの許可を確認してください。","bad");}
 });
 document.getElementById("resetBtn").addEventListener("click",()=>{
-  if(!confirm("自己ベストと星を全部消しますか？"))return;
+  if(!armOrRun("reset","自己ベストと星と今日の崩しの記録を全部消します。"))return;
   backup=JSON.stringify(save);
-  save.best={};save.best4={};save.totalClears=0;
+  save.best={};save.best4={};save.totalClears=0;save.daily=sanitizeDaily(null,dateKey(new Date()));
   document.getElementById("restoreBtn").hidden=false;
   document.getElementById("clearBanner").classList.remove("show");
   newGame(MIN_N,true);
@@ -532,7 +687,7 @@ document.getElementById("restoreBtn").addEventListener("click",()=>{
   save=sanitizeSave(JSON.parse(backup));backup=null;
   document.getElementById("restoreBtn").hidden=true;
   const c=save.current;
-  if(c){game={n:c.n,pegsCount:c.pegsCount||3,pegs:c.pegs,moves:c.moves,elapsed:c.elapsed,hints:c.hints,done:false};selected=null;undoStack=[];render();}
+  if(c){game={n:c.n,pegsCount:c.pegsCount||3,pegs:c.pegs,moves:c.moves,elapsed:c.elapsed,hints:c.hints,done:false,daily:c.daily||null,par:c.par||0};selected=null;undoStack=[];render();}
   else newGame(MIN_N,true,3);
   setMsg("記録を戻しました。","good");
 });
@@ -556,17 +711,20 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden&&game&&!gam
 for(const P of [3,4]){
   document.getElementById("mode"+P).addEventListener("click",()=>{
     if(game.pegsCount===P)return;
-    if(game.moves>0&&!game.done&&!confirm("途中の塔を置いて、"+P+"本柱に移りますか？"))return;
+    if(game.moves>0&&!game.done&&!armOrRun("mode"+P,"途中の塔が消えます。"))return;
     document.getElementById("clearBanner").classList.remove("show");
     newGame(MIN_N,false,P);
   });
 }
 // init: restore in-progress tower if present
+if(save.current&&save.current.daily&&save.current.daily!==dateKey(new Date())){
+  save.current=null; // yesterday's daily scramble has expired
+}
 if(save.current){
   const c=save.current;
-  game={n:c.n,pegsCount:c.pegsCount||3,pegs:c.pegs,moves:c.moves,elapsed:c.elapsed,hints:c.hints,done:false};
+  game={n:c.n,pegsCount:c.pegsCount||3,pegs:c.pegs,moves:c.moves,elapsed:c.elapsed,hints:c.hints,done:false,daily:c.daily||null,par:c.par||0};
   render();
-  setMsg("途中の"+c.n+"枚・"+game.pegsCount+"本柱の塔（"+c.moves+"手）から再開しました。","");
+  setMsg(c.daily?("途中の今日の崩し（"+c.moves+"手・目安"+c.par+"手）から再開しました。"):("途中の"+c.n+"枚・"+game.pegsCount+"本柱の塔（"+c.moves+"手）から再開しました。"),"");
 }else{
   newGame(MIN_N,true);
 }
